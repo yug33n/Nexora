@@ -6,7 +6,13 @@ import { deleteNote, openNotesFolder, pickNotesFolder, request, updateNote, uses
 import type { Editor, Note, Space, Tab } from './types'
 import { tabs } from './types'
 import { Profile } from './components/Profile'
+import { SpaceMap } from './components/SpaceMap'
 import './styles.css'
+
+type HomeEditor =
+  | { kind: 'space' }
+  | { kind: 'note'; space?: Space }
+  | { kind: 'read'; note: Note }
 
 function Icon({ path }: { path: string }) {
   return <svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round"><path d={path} /></svg>
@@ -75,7 +81,7 @@ function Workspace({ email }: { email: string }) {
   const [removingNoteId, setRemovingNoteId] = useState('')
   const [actionNoteId, setActionNoteId] = useState('')
   const [recentSpaceId, setRecentSpaceId] = useState('')
-  const [recent, setRecent] = useState<Note[]>([])
+  const [recent, setRecent] = useState<Note[] | null>(null)
   const recentSpace = spaces?.find((item) => item.id === recentSpaceId) ?? spaces?.[0]
 
   useEffect(() => {
@@ -100,13 +106,27 @@ function Workspace({ email }: { email: string }) {
   }, [space?.id, query, refresh])
 
   useEffect(() => {
-    if (section !== 'home' || !recentSpace) return
+    if (section !== 'home' || !spaces) return
+    if (!spaces.length) {
+      setRecent([])
+      return
+    }
     const controller = new AbortController()
-    request(`/spaces/${recentSpace.id}/notes`, '', { signal: controller.signal })
-      .then((items) => { if (!controller.signal.aborted) setRecent((items as Note[]).slice(-3).reverse()) })
-      .catch(() => {})
+    Promise.all(
+      spaces.map((item) =>
+        request(`/spaces/${item.id}/notes`, '', { signal: controller.signal })
+          .then((items) => (items as Note[]).map((note) => ({ ...note, spaceId: note.spaceId || item.id })))
+      )
+    )
+      .then((groups) => {
+        if (controller.signal.aborted) return
+        setRecent(groups.flat().slice(-5).reverse())
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setRecent([])
+      })
     return () => controller.abort()
-  }, [section, recentSpace?.id, refresh])
+  }, [section, spaces, refresh])
 
   useEffect(() => {
     if (!actionNoteId) return
@@ -128,7 +148,6 @@ function Workspace({ email }: { email: string }) {
   }, [actionNoteId])
 
   const openSpace = (selected: Space) => {
-    setRecentSpaceId(selected.id)
     setSpace(selected)
     setSection('notes')
     setQuery('')
@@ -145,10 +164,12 @@ function Workspace({ email }: { email: string }) {
       openSpace(created)
     }
     if (editor?.kind === 'note') {
+      const targetSpaceId = editor.space?.id ?? String(data.get('spaceId') ?? '').trim()
       const title = String(data.get('title')).trim()
       const body = String(data.get('body')).trim()
+      if (!targetSpaceId) throw new Error('Выберите пространство.')
       if (!title || !body) throw new Error('Введите заголовок и текст заметки.')
-      await request(`/spaces/${editor.space.id}/notes`, '', { data: { title, body } })
+      await request(`/spaces/${targetSpaceId}/notes`, '', { data: { title, body } })
       setQuery('')
       setRefresh((value) => value + 1)
     }
@@ -199,16 +220,43 @@ function Workspace({ email }: { email: string }) {
   }
 
   const retry = <div className="empty"><p role="alert">{error}</p><button className="secondary" onClick={() => setRefresh((value) => value + 1)}>Повторить</button></div>
+
   return <main className="app-shell">
     <header className="topbar"><div className="wordmark"><span className="brand-mark">N</span> Nexora</div></header>
     <section className="view">
       {section === 'home' && <>
         <Title description="Личное место для записей.">Главная</Title>
-        <div className="section-head"><h2>Недавнее{recentSpace ? ` · ${recentSpace.name}` : ''}</h2><button className="text-button" onClick={() => setSection('notes')}>Все заметки</button></div>
-        {recent.length
-          ? <div className="rows">{recent.map(renderNote)}</div>
-          : <div className="empty recent-empty"><p>Здесь появятся последние заметки открытого пространства.</p></div>}
-      </>}
+<section className="recent">
+  <div className="section-head">
+    <h2>Недавние{recentSpace ? ` · ${recentSpace.name}` : ' заметки'}</h2>
+    <button className="text-button" onClick={() => { setSection('notes'); setSpace(null) }}>
+      Все заметки
+    </button>
+  </div>
+
+  {recent === null ? (
+    <p className="quiet" role="status">Загрузка заметок…</p>
+  ) : recent.length ? (
+    <div className="rows">
+      {recent.map((note) => (
+        <div className="row note" key={note.id}>
+          <div className="note-head">
+            <strong>{note.title}</strong>
+            {spaceNameById.get(note.spaceId) && (
+              <span className="note-badge">{spaceNameById.get(note.spaceId)}</span>
+            )}
+          </div>
+          <span>{note.body}</span>
+          {renderNote(note)}
+        </div>
+      ))}
+    </div>
+  ) : (
+    <div className="empty recent-empty">
+      <p>Пока нет заметок. Нажмите «+» в правом нижнем углу, чтобы создать первую.</p>
+    </div>
+  )}
+</section>
 
       {section === 'notes' && !space && <>
         <Title description="Заметки сгруппированы по пространствам.">Пространства</Title>
@@ -237,31 +285,62 @@ function Workspace({ email }: { email: string }) {
 
       {section === 'map' && <>
         <Title description="Нажмите на узел, чтобы открыть заметки.">Карта пространств</Title>
-        <div className="empty"><h2>Раздел в разработке</h2><p>Появится в следующих задачах.</p></div>
+        {error ? retry : spaces === null ? <p className="quiet" role="status">Загрузка пространств…</p>
+          : spaces.length ? <SpaceMap spaces={spaces} openSpace={openSpace} />
+          : <div className="empty"><h2>Пока нет пространств</h2><p>Создайте первое пространство, чтобы увидеть его на графе.</p><button className="primary wide" onClick={() => setEditor({ kind: 'space' })}>＋ Новое пространство</button></div>}
       </>}
 
       {section === 'profile' && <Profile onImport={() => setRefresh((value) => value + 1)} email={email} showSpaces={() => { setSection('notes'); setSpace(null); }} />}
     </section>
+
+    {section === 'home' && (
+      <div className="fab-wrap">
+        <button
+          type="button"
+          className="fab"
+          aria-label="Создать заметку"
+          onClick={() => setEditor({ kind: 'note' })}
+        >
+          <svg aria-hidden="true" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
+            <path d="M12 5v14M5 12h14" />
+          </svg>
+        </button>
+      </div>
+    )}
+
     <nav className="bottom-nav" aria-label="Разделы приложения">
       {tabs.map((item) => <button key={item.id} aria-current={section === item.id ? 'page' : undefined} onClick={() => { setSection(item.id); if (item.id === 'notes') { setSpace(null); setQuery('') } }}>
         <span><Icon path={item.path} /></span>{item.label}
       </button>)}
     </nav>
-    {editor && <EditorDialog
-      editor={editor}
-      close={() => setEditor(null)}
-      save={save}
-      remove={remove}
-    />}
-  </main>
+{editor && (
+  <EditorDialog
+    editor={editor}
+    spaces={spaces ?? []}
+    close={() => setEditor(null)}
+    save={save}
+    remove={remove}
+    createSpace={() => setEditor({ kind: 'space' })}
+  />
+)}
+</main>
 }
 
-function EditorDialog({ editor, close, save, remove }: {
+function EditorDialog({
+  editor,
+  spaces = [],
+  close,
+  save,
+  remove,
+  createSpace,
+}: {
   editor: Editor
+  spaces?: Space[]
   close: () => void
   save: (data: FormData) => Promise<void>
   remove: (note: Note) => Promise<void>
-}) {
+  createSpace?: () => void
+}) {В
   const ref = useRef<HTMLDialogElement>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -280,48 +359,128 @@ function EditorDialog({ editor, close, save, remove }: {
       setBusy(false)
     }
   }
-  const confirmRemove = async () => {
-    if (editor.kind !== 'delete') return
-    setBusy(true)
-    setError('')
-    try { await remove(editor.note) }
-    catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Не удалось удалить заметку.')
-      setBusy(false)
-    }
-  }
+  const needsSpaceSelect = editor.kind === 'note' && !editor.space
+
   const title = editor.kind === 'read' ? editor.note.title
     : editor.kind === 'space' ? 'Новое пространство'
       : editor.kind === 'note' ? 'Новая заметка'
         : editor.kind === 'edit' ? 'Редактировать заметку'
           : 'Удалить заметку'
+
   const contentKey = `${editor.kind}-${'note' in editor ? editor.note.id : ''}`
-  return <dialog ref={ref} aria-labelledby="editor-title" onCancel={(event) => { event.preventDefault(); if (!busy) close() }}>
-    <div className="dialog-content" key={contentKey}>
-      <h2 id="editor-title">{title}</h2>
-      {editor.kind === 'read' && <>
-        <p className="note-body">{editor.note.body}</p>
-        <div className="dialog-actions">
-          <button type="button" className="primary" onClick={close}>Закрыть</button>
-        </div>
-      </>}
-      {editor.kind === 'delete' && <>
-        <p className="confirm-copy">Вы уверены, что хотите удалить заметку «{editor.note.title}»? Отменить это действие будет невозможно.</p>
-        {error && <p className="error" role="alert">{error}</p>}
-        <div className="dialog-actions">
-          <button type="button" className="secondary" onClick={close} disabled={busy}>Отмена</button>
-          <button type="button" className="danger" onClick={confirmRemove} disabled={busy}>{busy ? 'Удаляем…' : 'Удалить'}</button>
-        </div>
-      </>}
-      {(editor.kind === 'space' || editor.kind === 'note' || editor.kind === 'edit') && <form onSubmit={submit}>
-        {editor.kind === 'note' && <p className="quiet">{editor.space.name}</p>}
-        <label>{editor.kind === 'space' ? 'Название' : 'Заголовок'}<input name="title" required maxLength={editor.kind === 'space' ? 80 : 160} defaultValue={editor.kind === 'edit' ? editor.note.title : ''} /></label>
-        {(editor.kind === 'note' || editor.kind === 'edit') && <label>Текст<textarea name="body" rows={5} required defaultValue={editor.kind === 'edit' ? editor.note.body : ''} /></label>}
-        {error && <p className="error" role="alert">{error}</p>}
-        <div className="dialog-actions"><button type="button" className="secondary" onClick={close} disabled={busy}>Отмена</button><button className="primary" disabled={busy}>{busy ? 'Сохраняем…' : 'Сохранить'}</button></div>
-      </form>}
-    </div>
-  </dialog>
-}
+
+  return (
+    <dialog
+      ref={ref}
+      aria-labelledby="editor-title"
+      onCancel={(event) => {
+        event.preventDefault()
+        if (!busy) close()
+      }}
+    >
+      <div className="dialog-content" key={contentKey}>
+        <h2 id="editor-title">{title}</h2>
+
+        {editor.kind === 'read' && (
+          <>
+            <p className="note-body">{editor.note.body}</p>
+            <div className="dialog-actions">
+              <button type="button" className="primary" onClick={close}>
+                Закрыть
+              </button>
+            </div>
+          </>
+        )}
+
+        {editor.kind === 'delete' && (
+          <>
+            <p className="confirm-copy">
+              Вы уверены, что хотите удалить заметку «{editor.note.title}»? Отменить это действие будет невозможно.
+            </p>
+            {error && <p className="error" role="alert">{error}</p>}
+            <div className="dialog-actions">
+              <button type="button" className="secondary" onClick={close} disabled={busy}>
+                Отмена
+              </button>
+              <button type="button" className="danger" onClick={confirmRemove} disabled={busy}>
+                {busy ? 'Удаляем…' : 'Удалить'}
+              </button>
+            </div>
+          </>
+        )}
+
+        {needsSpaceSelect && spaces.length === 0 && (
+          <>
+            <p className="quiet">
+              Сначала создайте хотя бы одно пространство, чтобы сохранять в него заметки.
+            </p>
+            <div className="dialog-actions">
+              <button type="button" className="secondary" onClick={close}>
+                Отмена
+              </button>
+              {createSpace && (
+                <button type="button" className="primary" onClick={createSpace}>
+                  Создать пространство
+                </button>
+              )}
+            </div>
+          </>
+        )}
+
+        {(editor.kind === 'space' || editor.kind === 'note' || editor.kind === 'edit') &&
+          !(needsSpaceSelect && spaces.length === 0) && (
+            <form onSubmit={submit}>
+              {editor.kind === 'note' && editor.space && (
+                <p className="quiet">{editor.space.name}</p>
+              )}
+
+              {needsSpaceSelect && (
+                <label>
+                  Пространство
+                  <select name="spaceId" defaultValue={spaces[0]?.id} required>
+                    {spaces.map((item) => (
+                      <option key={item.id} value={item.id}>{item.name}</option>
+                    ))}
+                  </select>
+                </label>
+              )}
+
+              <label>
+                {editor.kind === 'space' ? 'Название' : 'Заголовок'}
+                <input
+                  name="title"
+                  required
+                  maxLength={editor.kind === 'space' ? 80 : 160}
+                  defaultValue={editor.kind === 'edit' ? editor.note.title : ''}
+                />
+              </label>
+
+              {(editor.kind === 'note' || editor.kind === 'edit') && (
+                <label>
+                  Текст
+                  <textarea
+                    name="body"
+                    rows={5}
+                    required
+                    defaultValue={editor.kind === 'edit' ? editor.note.body : ''}
+                  />
+                </label>
+              )}
+
+              {error && <p className="error" role="alert">{error}</p>}
+
+              <div className="dialog-actions">
+                <button type="button" className="secondary" onClick={close} disabled={busy}>
+                  Отмена
+                </button>
+                <button className="primary" disabled={busy}>
+                  {busy ? 'Сохраняем…' : 'Сохранить'}
+                </button>
+              </div>
+            </form>
+          )}
+      </div>
+    </dialog>
+  )
 
 createRoot(document.getElementById('root')!).render(<App />)

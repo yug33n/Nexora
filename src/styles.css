@@ -154,3 +154,62 @@ dialog .quiet { margin-bottom: 12px; }
 .profile-storage:focus-visible { outline-offset: -3px; }
 .profile-storage > span:last-child { font-size: .875rem; }
 
+.recent { margin-top: 24px; }
+
+select {
+  font: inherit;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--canvas);
+  color: var(--text);
+}
+
+.note-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.note-badge {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--raised);
+  color: var(--accent);
+  font-size: .75rem;
+  font-weight: 600;
+}
+
+.fab-wrap {
+  position: fixed;
+  z-index: 3;
+  inset: auto 0 calc(76px + env(safe-area-inset-bottom));
+  width: min(100%, 640px);
+  margin: auto;
+  padding-inline: 20px;
+  display: flex;
+  justify-content: flex-end;
+  pointer-events: none;
+}
+
+.fab {
+  pointer-events: auto;
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--ink);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 45%);
+  transition: transform 160ms var(--motion);
+}
+
+.fab:active {
+  transform: scale(0.94);
+}
