@@ -5,6 +5,8 @@ export type Editor =
   | { kind: 'space' }
   | { kind: 'note'; space: Space }
   | { kind: 'read'; note: Note }
+  | { kind: 'edit'; note: Note }
+  | { kind: 'delete'; note: Note }
 
 export const tabs: { id: Tab; label: string; path: string }[] = [
   { id: 'home', label: 'Главная', path: 'M3 10l9-7 9 7v10h-6v-6H9v6H3z' },
