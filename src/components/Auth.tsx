@@ -1,13 +1,14 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 
-export function Auth({ onSuccess }: { onSuccess: () => void }) {
+export function Auth({ onSuccess }: { onSuccess: (email: string) => void }) {
   const [busy, setBusy] = useState(false)
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     setBusy(true)
     try {
-      onSuccess()
+      const email = String(new FormData(event.currentTarget).get('email') ?? '').trim()
+      onSuccess(email)
     } finally {
       setBusy(false)
     }

@@ -10,6 +10,9 @@ export function Profile({ email, showSpaces, onImport }: { email: string; showSp
   const [archiveStatus, setArchiveStatus] = useState('')
   const [archiveError, setArchiveError] = useState('')
 
+  const profileName = email ? email.split('@')[0] : 'Профиль Nexora'
+  const avatarLetter = (profileName[0] || email[0] || 'N').toUpperCase()
+
   const exportNotes = async () => {
     setExporting(true)
     setArchiveStatus('')
@@ -46,11 +49,20 @@ export function Profile({ email, showSpaces, onImport }: { email: string; showSp
 
   return <>
     <Title>Профиль</Title>
-    <section className="profile-card" aria-label="Аккаунт Nexora">
-      <span className="profile-avatar" aria-hidden="true">{email[0]?.toUpperCase() || 'N'}</span>
-      <h2>{email || 'Аккаунт Nexora'}</h2>
-      <p className="quiet">Личный аккаунт Nexora</p>
+    <section className="profile-card" aria-label="Профиль">
+      <span className="profile-avatar" aria-hidden="true">{avatarLetter}</span>
+      <h2>{profileName}</h2>
+      <p className="quiet">Личный профиль</p>
     </section>
+
+    <h2 className="profile-heading">Аккаунт</h2>
+    <div className="rows">
+      <dl className="profile-details">
+        <div className="row"><dt>Почта</dt><dd>{email || 'Не указана'}</dd></div>
+        <div className="row"><dt>Параметры входа</dt><dd>{email ? 'Почта и пароль' : 'Без входа в аккаунт'}</dd></div>
+      </dl>
+    </div>
+
     <h2 className="profile-heading">Настройки и данные</h2>
     <div className="rows">
       <button type="button" className="row profile-storage" onClick={() => setStorageOpen(true)}>
@@ -58,11 +70,12 @@ export function Profile({ email, showSpaces, onImport }: { email: string; showSp
         <span>{usesNotesFolder ? 'Папка на телефоне' : 'В браузере'} <span aria-hidden="true">›</span></span>
       </button>
       <dl className="profile-details">
-        <div className="row"><dt>Оформление</dt><dd>Тёмная тема</dd></div>
         <div className="row"><dt>Поиск</dt><dd>По словам</dd></div>
         <div className="row"><dt>Модель ИИ</dt><dd>Не подключена</dd></div>
+        <div className="row"><dt>Оформление</dt><dd>Тёмная тема</dd></div>
       </dl>
     </div>
+
     <h2 className="profile-heading">Резервная копия</h2>
     <div className="rows">
       <button type="button" className="row profile-storage" onClick={exportNotes} disabled={exporting || importing}>

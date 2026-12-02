@@ -18,6 +18,7 @@ function Title({ children, description }: { children: ReactNode; description?: s
 
 function App() {
   const [signedIn, setSignedIn] = useState(false)
+  const [email, setEmail] = useState('')
   const [folder, setFolder] = useState<'checking' | 'required' | 'ready'>(usesNotesFolder ? 'checking' : 'ready')
   const [picking, setPicking] = useState(false)
   const [folderError, setFolderError] = useState('')
@@ -58,11 +59,11 @@ function App() {
   </main>
 
   return signedIn
-    ? <Workspace />
-    : <Auth onSuccess={() => setSignedIn(true)} />
+    ? <Workspace email={email} />
+    : <Auth onSuccess={(enteredEmail) => { setEmail(enteredEmail); setSignedIn(true) }} />
 }
 
-function Workspace() {
+function Workspace({ email }: { email: string }) {
   const [section, setSection] = useState<Tab>('home')
   const [spaces, setSpaces] = useState<Space[] | null>(null)
   const [space, setSpace] = useState<Space | null>(null)
@@ -239,7 +240,7 @@ function Workspace() {
         <div className="empty"><h2>Раздел в разработке</h2><p>Появится в следующих задачах.</p></div>
       </>}
 
-      {section === 'profile' && <Profile onImport={() => setRefresh((value) => value + 1)} email={localStorage.getItem('nexora_email') ?? ''} showSpaces={() => { setSection('notes'); setSpace(null); }} />}
+      {section === 'profile' && <Profile onImport={() => setRefresh((value) => value + 1)} email={email} showSpaces={() => { setSection('notes'); setSpace(null); }} />}
     </section>
     <nav className="bottom-nav" aria-label="Разделы приложения">
       {tabs.map((item) => <button key={item.id} aria-current={section === item.id ? 'page' : undefined} onClick={() => { setSection(item.id); if (item.id === 'notes') { setSpace(null); setQuery('') } }}>
