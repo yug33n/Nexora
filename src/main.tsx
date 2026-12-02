@@ -6,6 +6,7 @@ import { request } from './storage'
 import type { Editor, Note, Space, Tab } from './types'
 import { tabs } from './types'
 import { Profile } from './components/Profile'
+import { SpaceMap } from './components/SpaceMap'
 import './styles.css'
 
 function Icon({ path }: { path: string }) {
@@ -133,7 +134,9 @@ function Workspace() {
 
       {section === 'map' && <>
         <Title description="Нажмите на узел, чтобы открыть заметки.">Карта пространств</Title>
-        <div className="empty"><h2>Раздел в разработке</h2><p>Появится в следующих задачах.</p></div>
+        {error ? retry : spaces === null ? <p className="quiet" role="status">Загрузка пространств…</p>
+          : spaces.length ? <SpaceMap spaces={spaces} openSpace={openSpace} />
+          : <div className="empty"><h2>Пока нет пространств</h2><p>Создайте первое пространство, чтобы увидеть его на графе.</p><button className="primary wide" onClick={() => setEditor({ kind: 'space' })}>＋ Новое пространство</button></div>}
       </>}
 
       {section === 'profile' && <Profile email={localStorage.getItem('nexora_email') ?? ''} showSpaces={() => { setSection('notes'); setSpace(null); }} />}
