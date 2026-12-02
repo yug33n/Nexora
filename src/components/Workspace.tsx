@@ -67,10 +67,12 @@ export function Workspace({ email = '' }: { email?: string }) {
       openSpace(created)
     }
     if (editor?.kind === 'note') {
+      const targetSpaceId = editor.space?.id ?? String(data.get('spaceId') ?? '').trim()
       const title = String(data.get('title')).trim()
       const body = String(data.get('body')).trim()
+      if (!targetSpaceId) throw new Error('Выберите пространство.')
       if (!title || !body) throw new Error('Введите заголовок и текст заметки.')
-      await request(`/spaces/${editor.space.id}/notes`, '', { data: { title, body } })
+      await request(`/spaces/${targetSpaceId}/notes`, '', { data: { title, body } })
       setQuery('')
       setNotes(null)
       setRefresh((previous) => previous + 1)

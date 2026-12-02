@@ -22,7 +22,7 @@ export function EditorDialog({ editor, close, save }: { editor: Editor; close: (
     {editor.kind === 'read' ? <>
       <p className="note-body">{editor.note.body}</p><button className="secondary wide" onClick={close}>Закрыть</button>
     </> : <form onSubmit={submit}>
-      {editor.kind === 'note' && <p className="quiet">{editor.space.name}</p>}
+      {editor.kind === 'note' && editor.space && <p className="quiet">{editor.space.name}</p>}
       <label>{editor.kind === 'space' ? 'Название' : 'Заголовок'}<input name="title" required maxLength={editor.kind === 'space' ? 80 : 160} /></label>
       {editor.kind === 'note' && <label>Текст<textarea name="body" rows={5} required /></label>}
       {error && <p className="error" role="alert">{error}</p>}

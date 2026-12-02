@@ -3,7 +3,7 @@ export type Note = { id: string; spaceId: string; title: string; body: string }
 export type Tab = 'home' | 'notes' | 'people' | 'map' | 'profile'
 export type Editor =
   | { kind: 'space' }
-  | { kind: 'note'; space: Space }
+  | { kind: 'note'; space?: Space }
   | { kind: 'read'; note: Note }
   | { kind: 'edit'; note: Note }
   | { kind: 'delete'; note: Note }

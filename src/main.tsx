@@ -198,6 +198,7 @@ function Workspace({ email }: { email: string }) {
     return <div className={`row note${removingNoteId === note.id ? ' removing' : ''}`} key={note.id} data-note-actions={note.id}>
       <button type="button" className="note-open" onClick={() => { setActionNoteId(''); setEditor({ kind: 'read', note }) }}>
         <strong>{note.title}</strong>
+        {spaces?.find((item) => item.id === note.spaceId)?.name && <span className="note-badge">{spaces.find((item) => item.id === note.spaceId)?.name}</span>}
         <span>{note.body}</span>
       </button>
       <div className="note-actions-popover">
@@ -226,37 +227,16 @@ function Workspace({ email }: { email: string }) {
     <section className="view">
       {section === 'home' && <>
         <Title description="Личное место для записей.">Главная</Title>
-<section className="recent">
-  <div className="section-head">
-    <h2>Недавние{recentSpace ? ` · ${recentSpace.name}` : ' заметки'}</h2>
-    <button className="text-button" onClick={() => { setSection('notes'); setSpace(null) }}>
-      Все заметки
-    </button>
-  </div>
-
-  {recent === null ? (
-    <p className="quiet" role="status">Загрузка заметок…</p>
-  ) : recent.length ? (
-    <div className="rows">
-      {recent.map((note) => (
-        <div className="row note" key={note.id}>
-          <div className="note-head">
-            <strong>{note.title}</strong>
-            {spaceNameById.get(note.spaceId) && (
-              <span className="note-badge">{spaceNameById.get(note.spaceId)}</span>
-            )}
+        <section className="recent">
+          <div className="section-head">
+            <h2>Недавние{recentSpace ? ` · ${recentSpace.name}` : ' заметки'}</h2>
+            <button className="text-button" onClick={() => { setSection('notes'); setSpace(null) }}>Все заметки</button>
           </div>
-          <span>{note.body}</span>
-          {renderNote(note)}
-        </div>
-      ))}
-    </div>
-  ) : (
-    <div className="empty recent-empty">
-      <p>Пока нет заметок. Нажмите «+» в правом нижнем углу, чтобы создать первую.</p>
-    </div>
-  )}
-</section>
+          {recent === null ? <p className="quiet" role="status">Загрузка заметок…</p> : recent.length
+            ? <div className="rows">{recent.map((note) => renderNote(note))}</div>
+            : <div className="empty recent-empty"><p>Пока нет заметок. Нажмите «+» в правом нижнем углу, чтобы создать первую.</p></div>}
+        </section>
+      </>}
 
       {section === 'notes' && !space && <>
         <Title description="Заметки сгруппированы по пространствам.">Пространства</Title>
@@ -340,7 +320,7 @@ function EditorDialog({
   save: (data: FormData) => Promise<void>
   remove: (note: Note) => Promise<void>
   createSpace?: () => void
-}) {В
+}) {
   const ref = useRef<HTMLDialogElement>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -356,6 +336,16 @@ function EditorDialog({
     try { await save(new FormData(event.currentTarget)) }
     catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Не удалось сохранить.')
+      setBusy(false)
+    }
+  }
+  const confirmRemove = async () => {
+    if (editor.kind !== 'delete') return
+    setBusy(true)
+    setError('')
+    try { await remove(editor.note) }
+    catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Не удалось удалить заметку.')
       setBusy(false)
     }
   }
@@ -482,5 +472,6 @@ function EditorDialog({
       </div>
     </dialog>
   )
+}
 
 createRoot(document.getElementById('root')!).render(<App />)
