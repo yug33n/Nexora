@@ -275,11 +275,16 @@ export async function request(
   if (path.includes('/search?') || path.endsWith('/search')) {
     const spaceId = path.slice('/spaces/'.length, path.indexOf('/search'))
     const query = new URLSearchParams(path.split('?')[1] ?? '').get('q') ?? ''
-    const wanted = new Set(query.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? [])
+    const normalizedQuery = query.trim().toLowerCase()
+
     return notes.filter((note) => {
       if (note.spaceId !== spaceId) return false
-      const words = new Set((note.title + ' ' + note.body).toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? [])
-      return [...wanted].some((word) => words.has(word))
+      if (!normalizedQuery) return false
+
+      return (
+        note.title.toLowerCase().includes(normalizedQuery) ||
+        note.body.toLowerCase().includes(normalizedQuery)
+      )
     })
   }
   if (path.endsWith('/notes')) {
