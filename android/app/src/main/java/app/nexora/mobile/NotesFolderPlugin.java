@@ -282,6 +282,55 @@ public class NotesFolderPlugin extends Plugin {
         }
     }
 
+    @PluginMethod
+    public void updateNote(PluginCall call) {
+        try {
+            String folder = preferences().getString(FOLDER_KEY, null);
+            if (folder == null) throw new IOException("Notes folder missing");
+            Uri app = Uri.parse(folder);
+            if (!hasFolderAccess(app)) throw new IOException("Folder access revoked");
+
+            JSONObject note = new JSONObject(call.getString("item", ""));
+            SpaceFolder space = findSpaces(app).get(note.getString("spaceId"));
+            if (space == null) throw new IOException("Space folder missing");
+            Uri file = findNoteFile(listFiles(space.directory()), note.getString("id"));
+            JSONObject stored = MarkdownNote.decode(note.getString("id"), read(file));
+            if (!note.getString("spaceId").equals(stored.getString("spaceId"))) {
+                throw new IOException("Note belongs to another space");
+            }
+            write(file, MarkdownNote.encode(note));
+            call.resolve();
+        } catch (Exception error) {
+            call.reject("Cannot update note", error);
+        }
+    }
+
+    @PluginMethod
+    public void deleteNote(PluginCall call) {
+        try {
+            String folder = preferences().getString(FOLDER_KEY, null);
+            if (folder == null) throw new IOException("Notes folder missing");
+            Uri app = Uri.parse(folder);
+            if (!hasFolderAccess(app)) throw new IOException("Folder access revoked");
+
+            String spaceId = call.getString("spaceId", "");
+            String noteId = call.getString("noteId", "");
+            SpaceFolder space = findSpaces(app).get(spaceId);
+            if (space == null) throw new IOException("Space folder missing");
+            Uri file = findNoteFile(listFiles(space.directory()), noteId);
+            JSONObject stored = MarkdownNote.decode(noteId, read(file));
+            if (!spaceId.equals(stored.getString("spaceId"))) {
+                throw new IOException("Note belongs to another space");
+            }
+            if (!DocumentsContract.deleteDocument(resolver(), file)) {
+                throw new IOException("Cannot delete note");
+            }
+            call.resolve();
+        } catch (Exception error) {
+            call.reject("Cannot delete note", error);
+        }
+    }
+
     private String openFolder(Uri root, String initialData) throws Exception {
         Map<String, Uri> files = listFiles(root);
         if (!files.containsKey(FORMAT_FILE)) {
@@ -434,6 +483,15 @@ public class NotesFolderPlugin extends Plugin {
         String name = String.format(Locale.ROOT, "nexora-note-%012d-%s.md", order, note.getString("id"));
         if (!NOTE_FILE.matcher(name).matches()) throw new IOException("Invalid note filename");
         if (!files.containsKey(name)) publish(directory, files, name, MarkdownNote.encode(note));
+    }
+
+    private Uri findNoteFile(Map<String, Uri> files, String noteId) throws IOException {
+        if (!noteId.matches("[a-zA-Z0-9_-]+")) throw new IOException("Invalid note ID");
+        for (Map.Entry<String, Uri> file : files.entrySet()) {
+            Matcher name = NOTE_FILE.matcher(file.getKey());
+            if (name.matches() && noteId.equals(name.group(2))) return file.getValue();
+        }
+        throw new IOException("Note file missing");
     }
 
     private Uri createDirectory(Uri parent, String name) throws IOException {
