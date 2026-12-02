@@ -12,6 +12,8 @@ interface NotesFolderPlugin {
   move(): Promise<FolderResult>
   exportZip(options: { entries: string }): Promise<{ saved: boolean }>
   save(options: { kind: keyof NotesData; item: string }): Promise<void>
+  updateNote(options: { item: string }): Promise<void>
+  deleteNote(options: { spaceId: string; noteId: string }): Promise<void>
 }
 
 const notesFolder = registerPlugin<NotesFolderPlugin>('NotesFolder')
@@ -197,6 +199,50 @@ async function saveItems<K extends keyof NotesData>(kind: K, added: NotesData[K]
     throw new Error('Не удалось сохранить данные. Проверьте доступ к хранилищу и повторите попытку.')
   }
   return items
+}
+
+export function updateNote(note: Note): Promise<Note> {
+  return queueSave(async () => {
+    const current = currentData()
+    const existing = current.notes.find((item) => item.id === note.id && item.spaceId === note.spaceId)
+    if (!existing) throw new Error('Заметка не найдена в этом пространстве.')
+
+    const updated = { ...existing, title: note.title.trim(), body: note.body.trim() }
+    if (!updated.title || !updated.body) throw new Error('Введите заголовок и текст заметки.')
+    const notes = current.notes.map((item) =>
+      item.id === updated.id && item.spaceId === updated.spaceId ? updated : item)
+    try {
+      if (usesNotesFolder) {
+        await notesFolder.updateNote({ item: JSON.stringify(updated) })
+        folderData = { ...current, notes }
+      } else {
+        localStorage.setItem(LS_NOTES, JSON.stringify(notes))
+      }
+    } catch {
+      throw new Error('Не удалось обновить заметку. Проверьте доступ к хранилищу и повторите попытку.')
+    }
+    return updated
+  })
+}
+
+export function deleteNote(spaceId: string, noteId: string): Promise<void> {
+  return queueSave(async () => {
+    const current = currentData()
+    const existing = current.notes.find((item) => item.id === noteId && item.spaceId === spaceId)
+    if (!existing) throw new Error('Заметка не найдена в этом пространстве.')
+
+    const notes = current.notes.filter((item) => item.id !== noteId || item.spaceId !== spaceId)
+    try {
+      if (usesNotesFolder) {
+        await notesFolder.deleteNote({ spaceId, noteId })
+        folderData = { ...current, notes }
+      } else {
+        localStorage.setItem(LS_NOTES, JSON.stringify(notes))
+      }
+    } catch {
+      throw new Error('Не удалось удалить заметку. Проверьте доступ к хранилищу и повторите попытку.')
+    }
+  })
 }
 
 export function uid(): string {

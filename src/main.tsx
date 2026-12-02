@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Auth } from './components/Auth'
-import { openNotesFolder, pickNotesFolder, request, usesNotesFolder } from './storage'
+import { deleteNote, openNotesFolder, pickNotesFolder, request, updateNote, usesNotesFolder } from './storage'
 import type { Editor, Note, Space, Tab } from './types'
 import { tabs } from './types'
 import { Profile } from './components/Profile'
@@ -71,6 +71,8 @@ function Workspace() {
   const [error, setError] = useState('')
   const [refresh, setRefresh] = useState(0)
   const [editor, setEditor] = useState<Editor | null>(null)
+  const [removingNoteId, setRemovingNoteId] = useState('')
+  const [actionNoteId, setActionNoteId] = useState('')
   const [recentSpaceId, setRecentSpaceId] = useState('')
   const [recent, setRecent] = useState<Note[]>([])
   const recentSpace = spaces?.find((item) => item.id === recentSpaceId) ?? spaces?.[0]
@@ -105,6 +107,25 @@ function Workspace() {
     return () => controller.abort()
   }, [section, recentSpace?.id, refresh])
 
+  useEffect(() => {
+    if (!actionNoteId) return
+    const closeOnOutsideClick = (event: PointerEvent) => {
+      const target = event.target
+      if (target instanceof Element && !target.closest(`[data-note-actions="${actionNoteId}"]`)) {
+        setActionNoteId('')
+      }
+    }
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setActionNoteId('')
+    }
+    document.addEventListener('pointerdown', closeOnOutsideClick)
+    document.addEventListener('keydown', closeOnEscape)
+    return () => {
+      document.removeEventListener('pointerdown', closeOnOutsideClick)
+      document.removeEventListener('keydown', closeOnEscape)
+    }
+  }, [actionNoteId])
+
   const openSpace = (selected: Space) => {
     setRecentSpaceId(selected.id)
     setSpace(selected)
@@ -130,7 +151,50 @@ function Workspace() {
       setQuery('')
       setRefresh((value) => value + 1)
     }
+    if (editor?.kind === 'edit') {
+      const title = String(data.get('title')).trim()
+      const body = String(data.get('body')).trim()
+      if (!title || !body) throw new Error('Введите заголовок и текст заметки.')
+      await updateNote({ ...editor.note, title, body })
+      setRefresh((value) => value + 1)
+    }
     setEditor(null)
+  }
+
+  const remove = async (note: Note) => {
+    await deleteNote(note.spaceId, note.id)
+    setEditor(null)
+    setRemovingNoteId(note.id)
+    window.setTimeout(() => {
+      setRemovingNoteId('')
+      setRefresh((value) => value + 1)
+    }, 180)
+  }
+
+  const renderNote = (note: Note) => {
+    const actionsOpen = actionNoteId === note.id
+    return <div className={`row note${removingNoteId === note.id ? ' removing' : ''}`} key={note.id} data-note-actions={note.id}>
+      <button type="button" className="note-open" onClick={() => { setActionNoteId(''); setEditor({ kind: 'read', note }) }}>
+        <strong>{note.title}</strong>
+        <span>{note.body}</span>
+      </button>
+      <div className="note-actions-popover">
+        <button
+          type="button"
+          className="note-actions-trigger"
+          aria-label={`Действия с заметкой «${note.title}»`}
+          aria-haspopup="menu"
+          aria-expanded={actionsOpen}
+          onClick={() => setActionNoteId(actionsOpen ? '' : note.id)}
+        >
+          <span aria-hidden="true">⋮</span>
+        </button>
+        {actionsOpen && <div className="note-menu" role="menu">
+          <button type="button" role="menuitem" onClick={() => { setActionNoteId(''); setEditor({ kind: 'edit', note }) }}>Редактировать</button>
+          <button type="button" role="menuitem" className="delete-action" onClick={() => { setActionNoteId(''); setEditor({ kind: 'delete', note }) }}>Удалить</button>
+        </div>}
+      </div>
+    </div>
   }
 
   const retry = <div className="empty"><p role="alert">{error}</p><button className="secondary" onClick={() => setRefresh((value) => value + 1)}>Повторить</button></div>
@@ -141,8 +205,8 @@ function Workspace() {
         <Title description="Личное место для записей.">Главная</Title>
         <div className="section-head"><h2>Недавнее{recentSpace ? ` · ${recentSpace.name}` : ''}</h2><button className="text-button" onClick={() => setSection('notes')}>Все заметки</button></div>
         {recent.length
-          ? <div className="rows">{recent.map((note) => <button className="row note" key={note.id} onClick={() => setEditor({ kind: 'read', note })}><strong>{note.title}</strong><span>{note.body}</span></button>)}</div>
-          : <div className="empty"><p>Здесь появятся последние заметки открытого пространства.</p></div>}
+          ? <div className="rows">{recent.map(renderNote)}</div>
+          : <div className="empty recent-empty"><p>Здесь появятся последние заметки открытого пространства.</p></div>}
       </>}
 
       {section === 'notes' && !space && <>
@@ -161,7 +225,7 @@ function Workspace() {
           <button className="primary" onClick={() => setEditor({ kind: 'note', space })}>＋ Заметка</button>
         </div>
         {error ? retry : notes === null ? <p className="quiet" role="status">Загрузка заметок…</p> : notes.length
-          ? <div className="rows">{notes.map((note) => <button className="row note" key={note.id} onClick={() => setEditor({ kind: 'read', note })}><strong>{note.title}</strong><span>{note.body}</span></button>)}</div>
+          ? <div className="rows">{notes.map(renderNote)}</div>
           : <div className="empty"><h2>{query.trim() ? 'Ничего не найдено' : 'Пока нет заметок'}</h2><p>{query.trim() ? 'Попробуйте другой запрос.' : 'Добавьте первую запись в это пространство.'}</p></div>}
       </>}
 
@@ -182,15 +246,29 @@ function Workspace() {
         <span><Icon path={item.path} /></span>{item.label}
       </button>)}
     </nav>
-    {editor && <EditorDialog editor={editor} close={() => setEditor(null)} save={save} />}
+    {editor && <EditorDialog
+      editor={editor}
+      close={() => setEditor(null)}
+      save={save}
+      remove={remove}
+    />}
   </main>
 }
 
-function EditorDialog({ editor, close, save }: { editor: Editor; close: () => void; save: (data: FormData) => Promise<void> }) {
+function EditorDialog({ editor, close, save, remove }: {
+  editor: Editor
+  close: () => void
+  save: (data: FormData) => Promise<void>
+  remove: (note: Note) => Promise<void>
+}) {
   const ref = useRef<HTMLDialogElement>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   useEffect(() => { ref.current?.showModal() }, [])
+  useEffect(() => {
+    setBusy(false)
+    setError('')
+  }, [editor.kind])
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     setBusy(true)
@@ -201,15 +279,47 @@ function EditorDialog({ editor, close, save }: { editor: Editor; close: () => vo
       setBusy(false)
     }
   }
+  const confirmRemove = async () => {
+    if (editor.kind !== 'delete') return
+    setBusy(true)
+    setError('')
+    try { await remove(editor.note) }
+    catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Не удалось удалить заметку.')
+      setBusy(false)
+    }
+  }
+  const title = editor.kind === 'read' ? editor.note.title
+    : editor.kind === 'space' ? 'Новое пространство'
+      : editor.kind === 'note' ? 'Новая заметка'
+        : editor.kind === 'edit' ? 'Редактировать заметку'
+          : 'Удалить заметку'
+  const contentKey = `${editor.kind}-${'note' in editor ? editor.note.id : ''}`
   return <dialog ref={ref} aria-labelledby="editor-title" onCancel={(event) => { event.preventDefault(); if (!busy) close() }}>
-    <h2 id="editor-title">{editor.kind === 'read' ? editor.note.title : editor.kind === 'space' ? 'Новое пространство' : 'Новая заметка'}</h2>
-    {editor.kind === 'read' ? <><p className="note-body">{editor.note.body}</p><button className="secondary wide" onClick={close}>Закрыть</button></> : <form onSubmit={submit}>
-      {editor.kind === 'note' && <p className="quiet">{editor.space.name}</p>}
-      <label>{editor.kind === 'space' ? 'Название' : 'Заголовок'}<input name="title" required maxLength={editor.kind === 'space' ? 80 : 160} /></label>
-      {editor.kind === 'note' && <label>Текст<textarea name="body" rows={5} required /></label>}
-      {error && <p className="error" role="alert">{error}</p>}
-      <div className="dialog-actions"><button type="button" className="secondary" onClick={close} disabled={busy}>Отмена</button><button className="primary" disabled={busy}>{busy ? 'Сохраняем…' : 'Сохранить'}</button></div>
-    </form>}
+    <div className="dialog-content" key={contentKey}>
+      <h2 id="editor-title">{title}</h2>
+      {editor.kind === 'read' && <>
+        <p className="note-body">{editor.note.body}</p>
+        <div className="dialog-actions">
+          <button type="button" className="primary" onClick={close}>Закрыть</button>
+        </div>
+      </>}
+      {editor.kind === 'delete' && <>
+        <p className="confirm-copy">Вы уверены, что хотите удалить заметку «{editor.note.title}»? Отменить это действие будет невозможно.</p>
+        {error && <p className="error" role="alert">{error}</p>}
+        <div className="dialog-actions">
+          <button type="button" className="secondary" onClick={close} disabled={busy}>Отмена</button>
+          <button type="button" className="danger" onClick={confirmRemove} disabled={busy}>{busy ? 'Удаляем…' : 'Удалить'}</button>
+        </div>
+      </>}
+      {(editor.kind === 'space' || editor.kind === 'note' || editor.kind === 'edit') && <form onSubmit={submit}>
+        {editor.kind === 'note' && <p className="quiet">{editor.space.name}</p>}
+        <label>{editor.kind === 'space' ? 'Название' : 'Заголовок'}<input name="title" required maxLength={editor.kind === 'space' ? 80 : 160} defaultValue={editor.kind === 'edit' ? editor.note.title : ''} /></label>
+        {(editor.kind === 'note' || editor.kind === 'edit') && <label>Текст<textarea name="body" rows={5} required defaultValue={editor.kind === 'edit' ? editor.note.body : ''} /></label>}
+        {error && <p className="error" role="alert">{error}</p>}
+        <div className="dialog-actions"><button type="button" className="secondary" onClick={close} disabled={busy}>Отмена</button><button className="primary" disabled={busy}>{busy ? 'Сохраняем…' : 'Сохранить'}</button></div>
+      </form>}
+    </div>
   </dialog>
 }
 
