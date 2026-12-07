@@ -2,26 +2,40 @@
 .space-graph-viewport {
   position: relative; height: clamp(370px, 56dvh, 540px); overflow: hidden;
   border: 1px solid #303850; border-radius: 20px;
-  background: radial-gradient(ellipse at center, #172951, #0c142d 60%, #090c1a);
+  background:
+    radial-gradient(circle, #a3a2cc70 1px, transparent 1.5px) 0 0 / 61px 73px,
+    radial-gradient(ellipse at center, #172951, #0c142d 60%, #090c1a);
   cursor: grab; touch-action: none;
 }
 .space-graph-viewport:active { cursor: grabbing; }
 .space-graph-canvas {
   position: absolute; left: 50%; top: 50%; transform-origin: center;
-  background: radial-gradient(circle, #a3a2cc70 1px, transparent 1.5px) 0 0 / 61px 73px;
+  background: transparent;
 }
+.space-graph-edges { position: absolute; inset: 0; overflow: visible; pointer-events: none; }
+.space-graph-core, .space-graph-node {
+  position: absolute; display: flex; flex-direction: column; align-items: center;
+  transform: translate(-50%, -18px); text-align: center;
+}
+.space-graph-core { z-index: 1; width: 110px; gap: 7px; color: #e8d9ff; pointer-events: none; }
+.space-graph-core-mark {
+  display: grid; place-items: center; width: 38px; height: 38px; border: 2px solid #f1e7ff;
+  border-radius: 50%; background: #9c78e5; color: #1d1535; font-size: 1.2rem; font-weight: 800;
+  box-shadow: 0 0 22px #b58cffaa;
+}
+.space-graph-core strong { font-size: .9rem; }
 .space-graph-node {
-  position: absolute; display: flex; flex-direction: column; align-items: center; gap: 8px;
-  width: 150px; min-height: 65px; padding: 8px; border: 0; border-radius: 12px;
-  color: #f1ebff; background: transparent; font: inherit; font-size: .85rem;
-  text-align: center; overflow-wrap: anywhere; cursor: pointer;
+  z-index: 2; gap: 8px; width: 150px; min-height: 65px; padding: 8px;
+  border: 0; border-radius: 12px; color: #f1ebff; background: transparent;
+  font: inherit; font-size: .85rem; overflow-wrap: anywhere; cursor: pointer;
 }
 .space-graph-node:hover, .space-graph-node:focus-visible { background: #27395b; outline: 2px solid currentColor; }
+.space-graph-node.map-label-above { flex-direction: column-reverse; transform: translate(-50%, -46px); }
 .space-graph-dot { width: 20px; height: 20px; border: 2px solid #fff; border-radius: 50%; background: currentColor; box-shadow: 0 0 18px currentColor; }
 .map-tone-0 { color: #82c7ff; }
 .map-tone-1 { color: #c0a0ff; }
 .map-tone-2 { color: #6edfc1; }
 .map-tone-3 { color: #f1cc79; }
-.space-graph-controls { position: absolute; z-index: 1; top: 12px; right: 12px; display: flex; align-items: center; gap: 5px; padding: 5px; border-radius: 10px; color: #f1ebff; background: #101831e8; }
+.space-graph-controls { position: absolute; z-index: 3; top: 12px; right: 12px; display: flex; align-items: center; gap: 5px; padding: 5px; border-radius: 10px; color: #f1ebff; background: #101831e8; }
 .space-graph-controls button { min-width: 36px; min-height: 36px; padding: 0 8px; border: 1px solid #596783; border-radius: 7px; color: inherit; background: #233252; font: inherit; cursor: pointer; }
 .space-graph-controls span { min-width: 45px; text-align: center; font-size: .8rem; }
