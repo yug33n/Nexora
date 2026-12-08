@@ -29,11 +29,17 @@ export function NotificationsView({
   onOpenPerson,
   onDismissDraft,
   onToggleReminder,
+  onEditReminder,
   onSnoozeReminder,
   onDeleteReminder,
   onDismissBirthday,
   onCreateBirthdayReminder,
   onStaleDaysChange,
+  deviceAvailable,
+  devicePermission,
+  deviceBusy,
+  deviceError,
+  onToggleDevice,
   now = Date.now(),
 }: {
   store: NotificationStore
@@ -45,11 +51,17 @@ export function NotificationsView({
   onOpenPerson: (personId: string) => void
   onDismissDraft: (noteId: string, updatedAt: number) => void
   onToggleReminder: (reminderId: string) => void
+  onEditReminder: (reminder: Reminder) => void
   onSnoozeReminder: (reminderId: string) => void
   onDeleteReminder: (reminderId: string) => void
   onDismissBirthday: (personId: string, date: string) => void
   onCreateBirthdayReminder: (person: Person) => void
   onStaleDaysChange: (days: number) => void
+  deviceAvailable: boolean
+  devicePermission: boolean
+  deviceBusy: boolean
+  deviceError: string
+  onToggleDevice: () => void
 }) {
   const suggestions = pendingSuggestions(store)
   const reminders = activeReminders(store)
@@ -60,6 +72,21 @@ export function NotificationsView({
 
   return <>
     <Title description="ИИ-предложения, напоминания и важные даты в одном месте.">Уведомления</Title>
+
+    <section className="notice-settings" aria-labelledby="device-notifications-title">
+      <h2 id="device-notifications-title">Уведомления на устройстве</h2>
+      <p className="quiet">{!deviceAvailable
+        ? 'Системные уведомления доступны в приложении на телефоне.'
+        : store.settings.deviceEnabled && devicePermission
+          ? 'Включены. Напоминания появятся в уведомлениях телефона в назначенное время.'
+          : store.settings.deviceEnabled
+            ? 'Уведомления заблокированы в настройках телефона. Разрешите их для Nexora.'
+            : 'Выключены. Напоминания видны только в приложении.'}</p>
+      {deviceAvailable && <button type="button" className="secondary" disabled={deviceBusy} onClick={onToggleDevice}>
+        {deviceBusy ? 'Проверяем…' : store.settings.deviceEnabled ? 'Выключить уведомления' : 'Включить уведомления'}
+      </button>}
+      {deviceError && <p className="error" role="alert">{deviceError}</p>}
+    </section>
 
     {total === 0 && <div className="empty notifications-empty">
       <h2>Пока тихо</h2>
@@ -95,6 +122,7 @@ export function NotificationsView({
           note={findNote(reminder.noteId)}
           now={now}
           onToggle={() => onToggleReminder(reminder.id)}
+          onEdit={() => onEditReminder(reminder)}
           onSnooze={() => onSnoozeReminder(reminder.id)}
           onDelete={() => onDeleteReminder(reminder.id)}
           onOpenNote={onOpenNote}
@@ -188,11 +216,12 @@ function SuggestionCard({ suggestion, note, onAccept, onDismiss, onOpenNote }: {
   </article>
 }
 
-function ReminderCard({ reminder, note, now, onToggle, onSnooze, onDelete, onOpenNote }: {
+function ReminderCard({ reminder, note, now, onToggle, onEdit, onSnooze, onDelete, onOpenNote }: {
   reminder: Reminder
   note?: Note
   now: number
   onToggle: () => void
+  onEdit: () => void
   onSnooze: () => void
   onDelete: () => void
   onOpenNote: (note: Note) => void
@@ -218,6 +247,7 @@ function ReminderCard({ reminder, note, now, onToggle, onSnooze, onDelete, onOpe
       </p>
       {reminder.quote && <blockquote className="note-quote">{reminder.quote}</blockquote>}
       <div className="notice-actions">
+        <button type="button" className="text-button small" onClick={onEdit}>Изменить</button>
         <button type="button" className="text-button small" onClick={onSnooze}>+1 день</button>
         {note && <button type="button" className="text-button small" onClick={() => onOpenNote(note)}>Заметка</button>}
         <button type="button" className="text-button small danger-text" onClick={onDelete}>Удалить</button>

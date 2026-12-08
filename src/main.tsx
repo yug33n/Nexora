@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
+import { LocalNotifications } from '@capacitor/local-notifications'
 import { extractEvents } from './ai'
 import { Auth } from './components/Auth'
 import { NotificationsView } from './components/NotificationsView'
@@ -25,6 +26,7 @@ import {
 import type { NotificationStore, Person, Reminder, Suggestion } from './notifications'
 import { Profile } from './components/Profile'
 import { SpaceMap } from './components/SpaceMap'
+import { deviceNotificationsAvailable, notificationPermission, requestNotificationPermission, syncDeviceNotifications } from './device-notifications'
 import './styles.css'
 
 type HomeEditor =
@@ -42,6 +44,7 @@ function Title({ children, description }: { children: ReactNode; description?: s
 
 function App() {
   const [signedIn, setSignedIn] = useState(false)
+  const [notificationOpenCount, setNotificationOpenCount] = useState(0)
   const [email, setEmail] = useState('')
   const [folder, setFolder] = useState<'checking' | 'required' | 'ready'>(usesNotesFolder ? 'checking' : 'ready')
   const [picking, setPicking] = useState(false)
@@ -55,6 +58,15 @@ function App() {
         setFolderError('Не удалось открыть хранилище. Восстановите доступ к папке или выберите другую.')
         setFolder('required')
       })
+  }, [])
+
+  useEffect(() => {
+    if (!deviceNotificationsAvailable) return
+    let active = true
+    const listener = LocalNotifications.addListener('localNotificationActionPerformed', () => {
+      if (active) setNotificationOpenCount((count) => count + 1)
+    })
+    return () => { active = false; void listener.then((handle) => handle.remove()) }
   }, [])
 
   const chooseFolder = async () => {
@@ -83,13 +95,13 @@ function App() {
   </main>
 
   return signedIn
-    ? <Workspace email={email} />
+    ? <Workspace email={email} notificationOpenCount={notificationOpenCount} />
     : <Auth onSuccess={(enteredEmail) => { setEmail(enteredEmail); setSignedIn(true) }} />
 }
 
-function Workspace({ email }: { email: string }) {
+function Workspace({ email, notificationOpenCount }: { email: string; notificationOpenCount: number }) {
   const viewRef = useRef<HTMLElement>(null)
-  const [section, setSection] = useState<Tab>('home')
+  const [section, setSection] = useState<Tab>(notificationOpenCount ? 'notifications' : 'home')
   const [spaces, setSpaces] = useState<Space[] | null>(null)
   const [space, setSpace] = useState<Space | null>(null)
   const [notes, setNotes] = useState<Note[] | null>(null)
@@ -103,6 +115,9 @@ function Workspace({ email }: { email: string }) {
   const [recent, setRecent] = useState<Note[] | null>(null)
   const [allNotes, setAllNotes] = useState<Note[] | null>(null)
   const [notifications, setNotifications] = useState<NotificationStore>(() => loadNotificationStore())
+  const [devicePermission, setDevicePermission] = useState(false)
+  const [deviceBusy, setDeviceBusy] = useState(false)
+  const [deviceError, setDeviceError] = useState('')
   const [reminderDraft, setReminderDraft] = useState<ReminderDraft | null>(null)
   const [aiNotice, setAiNotice] = useState('')
   const [analyzingNoteId, setAnalyzingNoteId] = useState('')
@@ -112,6 +127,48 @@ function Workspace({ email }: { email: string }) {
     setNotifications((previous) => saveNotificationStore(update(previous)))
   }
   const unread = allNotes ? notificationCount(notifications, allNotes) : 0
+
+  useEffect(() => {
+    if (!notificationOpenCount) return
+    setSection('notifications')
+    viewRef.current?.scrollTo(0, 0)
+  }, [notificationOpenCount])
+
+  useEffect(() => {
+    void syncDeviceNotifications(notifications).catch(() => setDeviceError('Не удалось обновить уведомления на телефоне.'))
+  }, [notifications])
+
+  useEffect(() => {
+    if (!deviceNotificationsAvailable) return
+    const refreshPermission = () => {
+      void notificationPermission().then(setDevicePermission).catch(() => setDevicePermission(false))
+      void syncDeviceNotifications(loadNotificationStore()).catch(() => {})
+    }
+    refreshPermission()
+    const onVisible = () => { if (!document.hidden) refreshPermission() }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => document.removeEventListener('visibilitychange', onVisible)
+  }, [])
+
+  const toggleDeviceNotifications = async () => {
+    setDeviceBusy(true)
+    setDeviceError('')
+    try {
+      if (notifications.settings.deviceEnabled) {
+        updateNotifications((store) => ({ ...store, settings: { ...store.settings, deviceEnabled: false } }))
+      } else if (await requestNotificationPermission()) {
+        setDevicePermission(true)
+        updateNotifications((store) => ({ ...store, settings: { ...store.settings, deviceEnabled: true } }))
+      } else {
+        setDevicePermission(false)
+        setDeviceError('Разрешите уведомления для Nexora в настройках телефона.')
+      }
+    } catch {
+      setDeviceError('Не удалось изменить настройки уведомлений.')
+    } finally {
+      setDeviceBusy(false)
+    }
+  }
 
   useEffect(() => {
     const controller = new AbortController()
@@ -318,22 +375,34 @@ function Workspace({ email }: { email: string }) {
 
   const saveReminder = (input: ReminderInput) => {
     const suggestionId = reminderDraft?.suggestionId
+    const existing = notifications.reminders.find((item) => item.id === reminderDraft?.reminderId)
     const reminder: Reminder = {
       ...input,
-      id: uid('rem-'),
+      id: existing?.id ?? uid('rem-'),
       status: 'pending',
-      createdAt: Date.now(),
+      createdAt: existing?.createdAt ?? Date.now(),
     }
     updateNotifications((store) => ({
       ...store,
-      reminders: [...store.reminders, reminder],
+      reminders: existing ? store.reminders.map((item) => item.id === existing.id ? reminder : item) : [...store.reminders, reminder],
       suggestions: suggestionId
         ? store.suggestions.map((suggestion) =>
           suggestion.id === suggestionId ? { ...suggestion, status: 'accepted' } : suggestion)
         : store.suggestions,
     }))
     setReminderDraft(null)
-    flashAiNotice('Напоминание создано.')
+    flashAiNotice(existing ? 'Напоминание изменено.' : 'Напоминание создано.')
+  }
+
+  const editReminder = (reminder: Reminder) => {
+    setReminderDraft({
+      reminderId: reminder.id,
+      event: { title: reminder.title, kind: reminder.kind, date: reminder.dueDate, time: reminder.dueTime, quote: reminder.quote },
+      source: reminder.source,
+      noteId: reminder.noteId,
+      spaceId: reminder.spaceId,
+      personId: reminder.personId,
+    })
   }
 
   const acceptSuggestion = (suggestion: Suggestion) => {
@@ -495,6 +564,7 @@ function Workspace({ email }: { email: string }) {
           reminders: store.reminders.map((reminder) =>
             reminder.id === reminderId ? { ...reminder, status: 'done' } : reminder),
         }))}
+        onEditReminder={editReminder}
         onSnoozeReminder={(reminderId) => updateNotifications((store) => ({
           ...store,
           reminders: store.reminders.map((reminder) => {
@@ -516,6 +586,11 @@ function Workspace({ email }: { email: string }) {
           ...store,
           settings: { ...store.settings, staleDraftDays: days },
         }))}
+        deviceAvailable={deviceNotificationsAvailable}
+        devicePermission={devicePermission}
+        deviceBusy={deviceBusy}
+        deviceError={deviceError}
+        onToggleDevice={() => { void toggleDeviceNotifications() }}
         />
       </>}
 

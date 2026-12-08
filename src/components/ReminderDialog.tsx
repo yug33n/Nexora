@@ -8,6 +8,7 @@ export type ReminderInput = Omit<Reminder, 'id' | 'status' | 'createdAt'>
 export type ReminderDraft = {
   event: AiEvent
   source: ReminderSource
+  reminderId?: string
   noteId?: string
   spaceId?: string
   personId?: string
@@ -42,6 +43,10 @@ export function ReminderDialog({ draft, close, save }: {
       setError('Укажите корректную дату.')
       return
     }
+    if (new Date(`${dueDate}T${dueTime || '23:59'}:00`).getTime() <= Date.now()) {
+      setError('Укажите время в будущем. Без времени уведомление придёт в 23:59.')
+      return
+    }
     save({
       title,
       kind,
@@ -62,7 +67,7 @@ export function ReminderDialog({ draft, close, save }: {
     onCancel={(event) => { event.preventDefault(); close() }}
   >
     <div className="dialog-content">
-      <h2 id="reminder-title">Создать напоминание</h2>
+      <h2 id="reminder-title">{draft.reminderId ? 'Изменить напоминание' : 'Создать напоминание'}</h2>
       {draft.modelSource && (
         <p className="ai-source" role="status">
           <span aria-hidden="true">✦</span>
@@ -94,12 +99,13 @@ export function ReminderDialog({ draft, close, save }: {
           Время <span className="quiet">(необязательно)</span>
           <input name="dueTime" type="time" defaultValue={draft.event.time ?? ''} />
         </label>
+        <p className="quiet">Если время не указано, уведомление придёт в 23:59.</p>
         {draft.noteTitle && <p className="quiet">Из заметки «{draft.noteTitle}»</p>}
         {draft.event.quote && <blockquote className="note-quote">{draft.event.quote}</blockquote>}
         {error && <p className="error" role="alert">{error}</p>}
         <div className="dialog-actions">
           <button type="button" className="secondary" onClick={close}>Не сейчас</button>
-          <button className="primary">Создать</button>
+          <button className="primary">{draft.reminderId ? 'Сохранить' : 'Создать'}</button>
         </div>
       </form>
     </div>

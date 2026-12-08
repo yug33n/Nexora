@@ -53,6 +53,7 @@ export type NoteMeta = {
 export type NotificationSettings = {
   staleDraftDays: number
   birthdayWindowDays: number
+  deviceEnabled?: boolean
 }
 
 export type NotificationStore = {
@@ -91,7 +92,7 @@ export function defaultNotificationStore(): NotificationStore {
     noteMeta: {},
     dismissedDrafts: {},
     dismissedBirthdays: {},
-    settings: { staleDraftDays: 7, birthdayWindowDays: 30 },
+    settings: { staleDraftDays: 7, birthdayWindowDays: 30, deviceEnabled: false },
   }
 }
 
@@ -114,6 +115,7 @@ export function loadNotificationStore(): NotificationStore {
       settings: {
         staleDraftDays: positiveNumber(settings?.staleDraftDays, 7, 1, 365),
         birthdayWindowDays: positiveNumber(settings?.birthdayWindowDays, 30, 1, 365),
+        deviceEnabled: settings?.deviceEnabled === true,
       },
     }
   } catch {
