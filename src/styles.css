@@ -45,6 +45,7 @@ h2 { font-size: 1rem; }
 .back { margin: 8px 0 -12px; padding-inline: 0; }
 .wide { width: 100%; margin-top: 16px; }
 .rows { min-width: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); }
+.rows:has(.note-menu) { overflow: visible; }
 .row { width: 100%; min-height: 64px; display: flex; align-items: center; gap: 12px; padding: 12px; border: 0; background: var(--surface); text-align: left; }
 .row + .row { border-top: 1px solid var(--line); }
 .rows > .row:first-child { border-radius: 15px 15px 0 0; }

@@ -28,8 +28,15 @@
   z-index: 2; gap: 8px; width: 150px; min-height: 65px; padding: 8px;
   border: 0; border-radius: 12px; color: #f1ebff; background: transparent;
   font: inherit; font-size: .85rem; overflow-wrap: anywhere; cursor: pointer;
+  transition: background-color 160ms ease, color 160ms ease;
 }
-.space-graph-node:hover, .space-graph-node:focus-visible { background: #27395b; outline: 2px solid currentColor; }
+.space-graph-node::after {
+  content: ''; position: absolute; inset: 0; border: 2px solid currentColor; border-radius: 12px;
+  opacity: 0; transform: scale(.94); pointer-events: none;
+  transition: opacity 160ms ease, transform 180ms cubic-bezier(.22, 1, .36, 1);
+}
+.space-graph-node:hover, .space-graph-node:focus-visible { background: #27395b; }
+.space-graph-node:hover::after, .space-graph-node:focus-visible::after { opacity: 1; transform: scale(1); }
 .space-graph-node.map-label-above { flex-direction: column-reverse; transform: translate(-50%, -46px); }
 .space-graph-dot { width: 20px; height: 20px; border: 2px solid #fff; border-radius: 50%; background: currentColor; box-shadow: 0 0 18px currentColor; }
 .map-tone-0 { color: #82c7ff; }
@@ -39,3 +46,6 @@
 .space-graph-controls { position: absolute; z-index: 3; top: 12px; right: 12px; display: flex; align-items: center; gap: 5px; padding: 5px; border-radius: 10px; color: #f1ebff; background: #101831e8; }
 .space-graph-controls button { min-width: 36px; min-height: 36px; padding: 0 8px; border: 1px solid #596783; border-radius: 7px; color: inherit; background: #233252; font: inherit; cursor: pointer; }
 .space-graph-controls span { min-width: 45px; text-align: center; font-size: .8rem; }
+@media (prefers-reduced-motion: reduce) {
+  .space-graph-node, .space-graph-node::after { transition: none; }
+}
