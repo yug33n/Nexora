@@ -476,7 +476,9 @@ function Workspace({ email }: { email: string }) {
           : <div className="empty"><h2>{query.trim() ? 'Ничего не найдено' : 'Пока нет заметок'}</h2><p>{query.trim() ? 'Попробуйте другой запрос.' : 'Добавьте первую запись в это пространство.'}</p></div>}
       </>}
 
-      {section === 'notifications' && <NotificationsView
+      {section === 'notifications' && <>
+        <button type="button" className="text-button back" onClick={() => { setSection('profile'); viewRef.current?.scrollTo(0, 0) }}>‹ Профиль</button>
+        <NotificationsView
         store={notifications}
         notes={allNotes ?? []}
         now={Date.now()}
@@ -514,7 +516,8 @@ function Workspace({ email }: { email: string }) {
           ...store,
           settings: { ...store.settings, staleDraftDays: days },
         }))}
-      />}
+        />
+      </>}
 
       {section === 'people' && <PeopleView
         people={notifications.people}
@@ -531,7 +534,7 @@ function Workspace({ email }: { email: string }) {
           : <div className="empty"><h2>Пока нет пространств</h2><p>Создайте первое пространство, чтобы увидеть его на графе.</p><button className="primary wide" onClick={() => setEditor({ kind: 'space' })}>＋ Новое пространство</button></div>}
       </>}
 
-      {section === 'profile' && <Profile onImport={() => setRefresh((value) => value + 1)} email={email} showSpaces={() => { setSection('notes'); setSpace(null); }} />}
+      {section === 'profile' && <Profile onImport={() => setRefresh((value) => value + 1)} email={email} showSpaces={() => { setSection('notes'); setSpace(null); }} onOpenNotifications={() => { setSection('notifications'); viewRef.current?.scrollTo(0, 0) }} unread={unread} />}
     </section>
 
     {section === 'home' && (
@@ -550,9 +553,8 @@ function Workspace({ email }: { email: string }) {
     )}
 
     <nav className="bottom-nav" aria-label="Разделы приложения">
-      {tabs.map((item) => <button key={item.id} aria-current={section === item.id ? 'page' : undefined} onClick={() => { setSection(item.id); if (item.id === 'notes') { setSpace(null); setQuery('') } viewRef.current?.scrollTo(0, 0) }}>
+      {tabs.map((item) => <button key={item.id} aria-current={(section === item.id || (section === 'notifications' && item.id === 'profile')) ? 'page' : undefined} onClick={() => { setSection(item.id); if (item.id === 'notes') { setSpace(null); setQuery('') } viewRef.current?.scrollTo(0, 0) }}>
         <span><Icon path={item.path} /></span>{item.label}
-        {item.id === 'notifications' && unread > 0 && <i className="nav-count" aria-label={`${unread} уведомлений`}>{unread > 9 ? '9+' : unread}</i>}
       </button>)}
     </nav>
     {aiNotice && <p className={`ai-toast${analyzingNoteId ? ' analyzing' : ''}`} role="status">

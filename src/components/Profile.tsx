@@ -10,7 +10,7 @@ function formatBytes(bytes?: number): string {
   return `${Math.round(bytes / 1024 ** 2)} МБ`
 }
 
-export function Profile({ email, showSpaces, onImport }: { email: string; showSpaces: () => void; onImport: () => void }) {
+export function Profile({ email, showSpaces, onImport, onOpenNotifications, unread = 0 }: { email: string; showSpaces: () => void; onImport: () => void; onOpenNotifications?: () => void; unread?: number }) {
   const [storageOpen, setStorageOpen] = useState(false)
   const [exporting, setExporting] = useState(false)
   const [importing, setImporting] = useState(false)
@@ -104,6 +104,10 @@ export function Profile({ email, showSpaces, onImport }: { email: string; showSp
 
     <h2 className="profile-heading">Настройки и данные</h2>
     <div className="rows">
+      {onOpenNotifications && <button type="button" className="row profile-storage" onClick={onOpenNotifications}>
+        <span>Уведомления</span>
+        <span>{unread > 0 ? `Новых: ${unread} ` : ''}<span aria-hidden="true">›</span></span>
+      </button>}
       <button type="button" className="row profile-storage" onClick={() => setStorageOpen(true)}>
         <span>Хранилище</span>
         <span>{usesNotesFolder ? 'Папка на телефоне' : 'В браузере'} <span aria-hidden="true">›</span></span>
