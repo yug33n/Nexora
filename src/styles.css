@@ -24,13 +24,14 @@ h1, h2, p { margin: 0; overflow-wrap: anywhere; }
 h1 { font-size: clamp(1.75rem, 7vw, 2.25rem); line-height: 1.15; letter-spacing: -.035em; }
 h2 { font-size: 1rem; }
 
-.app-shell { width: min(100%, 640px); margin: auto; min-height: 100dvh; padding: env(safe-area-inset-top) 20px calc(100px + env(safe-area-inset-bottom)); }
-.topbar { display: flex; align-items: center; min-height: 68px; border-bottom: 1px solid var(--line); }
+body:has(.app-shell) { overflow: hidden; overscroll-behavior: none; }
+.app-shell { display: flex; flex-direction: column; width: min(100%, 640px); height: 100dvh; margin: auto; padding: env(safe-area-inset-top) 20px 0; overflow: hidden; overscroll-behavior: none; }
+.topbar { display: flex; flex: none; align-items: center; min-height: 68px; border-bottom: 1px solid var(--line); }
 .wordmark { display: flex; align-items: center; gap: 10px; font-weight: 650; }
 .brand-mark, .tile { display: grid; place-items: center; flex: none; border-radius: 10px; }
 .brand-mark { width: 32px; height: 32px; background: var(--accent); color: var(--ink); font-weight: 750; }
 .tile { width: 40px; height: 40px; background: var(--raised); color: var(--accent); }
-.view { animation: enter 200ms var(--motion) both; }
+.view { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior-y: none; padding-bottom: calc(100px + env(safe-area-inset-bottom)); animation: enter 200ms var(--motion) both; }
 .page-title { padding: 28px 0 20px; }
 .page-title p, .quiet, .empty p { color: var(--muted); }
 .page-title p, .empty p { margin-top: 8px; }

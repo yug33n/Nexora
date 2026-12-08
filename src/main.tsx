@@ -88,6 +88,7 @@ function App() {
 }
 
 function Workspace({ email }: { email: string }) {
+  const viewRef = useRef<HTMLElement>(null)
   const [section, setSection] = useState<Tab>('home')
   const [spaces, setSpaces] = useState<Space[] | null>(null)
   const [space, setSpace] = useState<Space | null>(null)
@@ -185,7 +186,7 @@ function Workspace({ email }: { email: string }) {
     setSpace(selected)
     setSection('notes')
     setQuery('')
-    window.scrollTo(0, 0)
+    viewRef.current?.scrollTo(0, 0)
   }
 
   const flashAiNotice = (message: string) => {
@@ -363,7 +364,7 @@ function Workspace({ email }: { email: string }) {
       setQuery('')
     }
     setEditor({ kind: noteMetaOf(notifications, note.id).draft ? 'edit' : 'read', note })
-    window.scrollTo(0, 0)
+    viewRef.current?.scrollTo(0, 0)
   }
 
   const savePerson = (person: Person) => {
@@ -441,7 +442,7 @@ function Workspace({ email }: { email: string }) {
 
   return <main className="app-shell">
     <header className="topbar"><div className="wordmark"><span className="brand-mark">N</span> Nexora</div></header>
-    <section className="view">
+    <section className="view" ref={viewRef}>
       {section === 'home' && <>
         <Title description="Личное место для записей.">Главная</Title>
         <section className="recent">
@@ -549,7 +550,7 @@ function Workspace({ email }: { email: string }) {
     )}
 
     <nav className="bottom-nav" aria-label="Разделы приложения">
-      {tabs.map((item) => <button key={item.id} aria-current={section === item.id ? 'page' : undefined} onClick={() => { setSection(item.id); if (item.id === 'notes') { setSpace(null); setQuery('') } window.scrollTo(0, 0) }}>
+      {tabs.map((item) => <button key={item.id} aria-current={section === item.id ? 'page' : undefined} onClick={() => { setSection(item.id); if (item.id === 'notes') { setSpace(null); setQuery('') } viewRef.current?.scrollTo(0, 0) }}>
         <span><Icon path={item.path} /></span>{item.label}
         {item.id === 'notifications' && unread > 0 && <i className="nav-count" aria-label={`${unread} уведомлений`}>{unread > 9 ? '9+' : unread}</i>}
       </button>)}
