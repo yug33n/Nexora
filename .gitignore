@@ -3,6 +3,11 @@ dist/
 *.local
 *.apk
 
+# TypeScript build artifacts
+*.tsbuildinfo
+vite.config.js
+vite.config.d.ts
+
 # Android build outputs
 android/app/build/
 android/build/

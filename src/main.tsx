@@ -1,10 +1,28 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
+import { extractEvents } from './ai'
 import { Auth } from './components/Auth'
+import { NotificationsView } from './components/NotificationsView'
+import { PeopleView } from './components/PeopleView'
+import { ReminderDialog } from './components/ReminderDialog'
+import type { ReminderDraft, ReminderInput } from './components/ReminderDialog'
 import { deleteNote, openNotesFolder, pickNotesFolder, request, updateNote, usesNotesFolder } from './storage'
 import type { Editor, Note, Space, Tab } from './types'
 import { tabs } from './types'
+import {
+  addDays,
+  loadNotificationStore,
+  nextBirthday,
+  noteMetaOf,
+  notificationCount,
+  saveNotificationStore,
+  todayIso,
+  uid,
+  upcomingBirthdays,
+  withNoteMeta,
+} from './notifications'
+import type { NotificationStore, Person, Reminder, Suggestion } from './notifications'
 import { Profile } from './components/Profile'
 import { SpaceMap } from './components/SpaceMap'
 import './styles.css'
@@ -82,7 +100,17 @@ function Workspace({ email }: { email: string }) {
   const [actionNoteId, setActionNoteId] = useState('')
   const [recentSpaceId, setRecentSpaceId] = useState('')
   const [recent, setRecent] = useState<Note[] | null>(null)
+  const [allNotes, setAllNotes] = useState<Note[] | null>(null)
+  const [notifications, setNotifications] = useState<NotificationStore>(() => loadNotificationStore())
+  const [reminderDraft, setReminderDraft] = useState<ReminderDraft | null>(null)
+  const [aiNotice, setAiNotice] = useState('')
+  const [analyzingNoteId, setAnalyzingNoteId] = useState('')
   const recentSpace = spaces?.find((item) => item.id === recentSpaceId) ?? spaces?.[0]
+
+  const updateNotifications = (update: (store: NotificationStore) => NotificationStore) => {
+    setNotifications((previous) => saveNotificationStore(update(previous)))
+  }
+  const unread = allNotes ? notificationCount(notifications, allNotes) : 0
 
   useEffect(() => {
     const controller = new AbortController()
@@ -106,8 +134,9 @@ function Workspace({ email }: { email: string }) {
   }, [space?.id, query, refresh])
 
   useEffect(() => {
-    if (section !== 'home' || !spaces) return
+    if (!spaces) return
     if (!spaces.length) {
+      setAllNotes([])
       setRecent([])
       return
     }
@@ -120,13 +149,18 @@ function Workspace({ email }: { email: string }) {
     )
       .then((groups) => {
         if (controller.signal.aborted) return
-        setRecent(groups.flat().slice(-5).reverse())
+        const notes = groups.flat()
+        setAllNotes(notes)
+        setRecent([...notes].slice(-5).reverse())
       })
       .catch(() => {
-        if (!controller.signal.aborted) setRecent([])
+        if (!controller.signal.aborted) {
+          setAllNotes([])
+          setRecent([])
+        }
       })
     return () => controller.abort()
-  }, [section, spaces, refresh])
+  }, [spaces, refresh])
 
   useEffect(() => {
     if (!actionNoteId) return
@@ -154,7 +188,73 @@ function Workspace({ email }: { email: string }) {
     window.scrollTo(0, 0)
   }
 
+  const flashAiNotice = (message: string) => {
+    setAiNotice(message)
+    window.setTimeout(() => setAiNotice((current) => current === message ? '' : current), 4500)
+  }
+
+  const analyzeSavedNote = async (note: Note) => {
+    setAnalyzingNoteId(note.id)
+    setAiNotice('ИИ ищет в заметке событие с датой…')
+    try {
+      const result = await extractEvents(note.title, note.body)
+      if (!result.events.length) {
+        flashAiNotice('ИИ не нашёл в заметке событий с датой.')
+        return
+      }
+      const suggested = result.events
+        .filter((event) => {
+          const key = `${note.id}|${event.date}|${event.title.toLowerCase()}`
+          const existsSuggestion = notifications.suggestions.some((item) =>
+            item.status === 'pending'
+            && `${item.noteId}|${item.event.date}|${item.event.title.toLowerCase()}` === key)
+          const existsReminder = notifications.reminders.some((item) =>
+            item.status === 'pending'
+            && item.noteId === note.id
+            && item.dueDate === event.date
+            && item.title.toLowerCase() === event.title.toLowerCase())
+          return !existsSuggestion && !existsReminder
+        })
+        .map((event): Suggestion => ({
+          id: uid('sug-'),
+          noteId: note.id,
+          spaceId: note.spaceId,
+          noteTitle: note.title,
+          event,
+          source: result.source,
+          createdAt: Date.now(),
+          status: 'pending',
+        }))
+      if (!suggested.length) {
+        flashAiNotice('Такое напоминание уже есть.')
+        return
+      }
+      updateNotifications((store) => ({
+        ...store,
+        suggestions: [...store.suggestions, ...suggested],
+      }))
+      setAiNotice('')
+      setReminderDraft({
+        event: suggested[0].event,
+        source: 'ai',
+        noteId: note.id,
+        spaceId: note.spaceId,
+        suggestionId: suggested[0].id,
+        noteTitle: note.title,
+        modelSource: result.source,
+      })
+      if (suggested.length > 1) {
+        flashAiNotice(`ИИ нашёл ${suggested.length} события. Остальные ждут в «Уведомлениях».`)
+      }
+    } catch {
+      flashAiNotice('Не удалось разобрать заметку. Попробуйте ещё раз.')
+    } finally {
+      setAnalyzingNoteId('')
+    }
+  }
+
   const save = async (data: FormData) => {
+    let savedNote: Note | undefined
     if (editor?.kind === 'space') {
       const name = String(data.get('title')).trim()
       if (!name) throw new Error('Введите название пространства.')
@@ -169,7 +269,12 @@ function Workspace({ email }: { email: string }) {
       const body = String(data.get('body')).trim()
       if (!targetSpaceId) throw new Error('Выберите пространство.')
       if (!title || !body) throw new Error('Введите заголовок и текст заметки.')
-      await request(`/spaces/${targetSpaceId}/notes`, '', { data: { title, body } })
+      const items = await request(`/spaces/${targetSpaceId}/notes`, '', { data: { title, body } })
+      savedNote = items[items.length - 1] as Note | undefined
+      if (savedNote) {
+        const draft = data.get('draft') === 'on'
+        updateNotifications((store) => withNoteMeta(store, savedNote!.id, { draft, updatedAt: Date.now() }))
+      }
       setQuery('')
       setRefresh((value) => value + 1)
     }
@@ -177,20 +282,132 @@ function Workspace({ email }: { email: string }) {
       const title = String(data.get('title')).trim()
       const body = String(data.get('body')).trim()
       if (!title || !body) throw new Error('Введите заголовок и текст заметки.')
-      await updateNote({ ...editor.note, title, body })
+      savedNote = await updateNote({ ...editor.note, title, body })
+      updateNotifications((store) => withNoteMeta(store, savedNote!.id, {
+        draft: data.get('draft') === 'on',
+        updatedAt: Date.now(),
+      }))
       setRefresh((value) => value + 1)
     }
     setEditor(null)
+    if (savedNote) void analyzeSavedNote(savedNote)
   }
 
   const remove = async (note: Note) => {
     await deleteNote(note.spaceId, note.id)
+    updateNotifications((store) => {
+      const noteMeta = { ...store.noteMeta }
+      const dismissedDrafts = { ...store.dismissedDrafts }
+      delete noteMeta[note.id]
+      delete dismissedDrafts[note.id]
+      return {
+        ...store,
+        noteMeta,
+        dismissedDrafts,
+        suggestions: store.suggestions.filter((suggestion) => suggestion.noteId !== note.id),
+      }
+    })
     setEditor(null)
     setRemovingNoteId(note.id)
     window.setTimeout(() => {
       setRemovingNoteId('')
       setRefresh((value) => value + 1)
     }, 180)
+  }
+
+  const saveReminder = (input: ReminderInput) => {
+    const suggestionId = reminderDraft?.suggestionId
+    const reminder: Reminder = {
+      ...input,
+      id: uid('rem-'),
+      status: 'pending',
+      createdAt: Date.now(),
+    }
+    updateNotifications((store) => ({
+      ...store,
+      reminders: [...store.reminders, reminder],
+      suggestions: suggestionId
+        ? store.suggestions.map((suggestion) =>
+          suggestion.id === suggestionId ? { ...suggestion, status: 'accepted' } : suggestion)
+        : store.suggestions,
+    }))
+    setReminderDraft(null)
+    flashAiNotice('Напоминание создано.')
+  }
+
+  const acceptSuggestion = (suggestion: Suggestion) => {
+    setReminderDraft({
+      event: suggestion.event,
+      source: 'ai',
+      noteId: suggestion.noteId,
+      spaceId: suggestion.spaceId,
+      suggestionId: suggestion.id,
+      noteTitle: suggestion.noteTitle,
+      modelSource: suggestion.source,
+    })
+  }
+
+  const dismissSuggestion = (suggestionId: string) => {
+    updateNotifications((store) => ({
+      ...store,
+      suggestions: store.suggestions.map((suggestion) =>
+        suggestion.id === suggestionId ? { ...suggestion, status: 'dismissed' } : suggestion),
+    }))
+  }
+
+  const openNoteFromNotification = (note: Note) => {
+    const targetSpace = spaces?.find((item) => item.id === note.spaceId)
+    if (targetSpace) {
+      setSpace(targetSpace)
+      setSection('notes')
+      setQuery('')
+    }
+    setEditor({ kind: noteMetaOf(notifications, note.id).draft ? 'edit' : 'read', note })
+    window.scrollTo(0, 0)
+  }
+
+  const savePerson = (person: Person) => {
+    updateNotifications((store) => {
+      if (!person.id) {
+        return { ...store, people: [...store.people, { ...person, id: uid('person-') }] }
+      }
+      return {
+        ...store,
+        people: store.people.map((item) => item.id === person.id ? { ...item, ...person } : item),
+      }
+    })
+  }
+
+  const deletePerson = (personId: string) => {
+    updateNotifications((store) => {
+      const dismissedBirthdays = { ...store.dismissedBirthdays }
+      delete dismissedBirthdays[personId]
+      return {
+        ...store,
+        people: store.people.filter((person) => person.id !== personId),
+        dismissedBirthdays,
+        reminders: store.reminders.filter((reminder) =>
+          reminder.personId !== personId || reminder.status !== 'pending'),
+      }
+    })
+  }
+
+  const createBirthdayReminder = (person: Person) => {
+    const next = person.birthday ? nextBirthday(person.birthday, todayIso()) : null
+    if (!next) {
+      flashAiNotice('У этого человека не указана дата рождения.')
+      return
+    }
+    setReminderDraft({
+      event: {
+        title: `День рождения: ${person.name}`,
+        kind: 'birthday',
+        date: next.date,
+        quote: person.note,
+      },
+      source: 'birthday',
+      personId: person.id,
+    })
   }
 
   const renderNote = (note: Note) => {
@@ -258,10 +475,53 @@ function Workspace({ email }: { email: string }) {
           : <div className="empty"><h2>{query.trim() ? 'Ничего не найдено' : 'Пока нет заметок'}</h2><p>{query.trim() ? 'Попробуйте другой запрос.' : 'Добавьте первую запись в это пространство.'}</p></div>}
       </>}
 
-      {section === 'people' && <>
-        <Title description="Факты, важные даты и идеи подарков.">Люди</Title>
-        <div className="empty"><h2>Раздел в разработке</h2><p>Здесь появятся карточки близких.</p></div>
-      </>}
+      {section === 'notifications' && <NotificationsView
+        store={notifications}
+        notes={allNotes ?? []}
+        now={Date.now()}
+        onAcceptSuggestion={acceptSuggestion}
+        onDismissSuggestion={dismissSuggestion}
+        onOpenNote={openNoteFromNotification}
+        onOpenPerson={() => setSection('people')}
+        onDismissDraft={(noteId, updatedAt) => updateNotifications((store) => ({
+          ...store,
+          dismissedDrafts: { ...store.dismissedDrafts, [noteId]: updatedAt },
+        }))}
+        onToggleReminder={(reminderId) => updateNotifications((store) => ({
+          ...store,
+          reminders: store.reminders.map((reminder) =>
+            reminder.id === reminderId ? { ...reminder, status: 'done' } : reminder),
+        }))}
+        onSnoozeReminder={(reminderId) => updateNotifications((store) => ({
+          ...store,
+          reminders: store.reminders.map((reminder) => {
+            if (reminder.id !== reminderId) return reminder
+            const base = reminder.dueDate < todayIso() ? todayIso() : reminder.dueDate
+            return { ...reminder, dueDate: addDays(base, 1) }
+          }),
+        }))}
+        onDeleteReminder={(reminderId) => updateNotifications((store) => ({
+          ...store,
+          reminders: store.reminders.filter((reminder) => reminder.id !== reminderId),
+        }))}
+        onDismissBirthday={(personId, date) => updateNotifications((store) => ({
+          ...store,
+          dismissedBirthdays: { ...store.dismissedBirthdays, [personId]: date },
+        }))}
+        onCreateBirthdayReminder={createBirthdayReminder}
+        onStaleDaysChange={(days) => updateNotifications((store) => ({
+          ...store,
+          settings: { ...store.settings, staleDraftDays: days },
+        }))}
+      />}
+
+      {section === 'people' && <PeopleView
+        people={notifications.people}
+        birthdays={upcomingBirthdays(notifications)}
+        onSave={savePerson}
+        onDelete={deletePerson}
+        onRemind={createBirthdayReminder}
+      />}
 
       {section === 'map' && <>
         <Title description="Нажмите на узел, чтобы открыть заметки.">Карта пространств</Title>
@@ -289,26 +549,38 @@ function Workspace({ email }: { email: string }) {
     )}
 
     <nav className="bottom-nav" aria-label="Разделы приложения">
-      {tabs.map((item) => <button key={item.id} aria-current={section === item.id ? 'page' : undefined} onClick={() => { setSection(item.id); if (item.id === 'notes') { setSpace(null); setQuery('') } }}>
+      {tabs.map((item) => <button key={item.id} aria-current={section === item.id ? 'page' : undefined} onClick={() => { setSection(item.id); if (item.id === 'notes') { setSpace(null); setQuery('') } window.scrollTo(0, 0) }}>
         <span><Icon path={item.path} /></span>{item.label}
+        {item.id === 'notifications' && unread > 0 && <i className="nav-count" aria-label={`${unread} уведомлений`}>{unread > 9 ? '9+' : unread}</i>}
       </button>)}
     </nav>
+    {aiNotice && <p className={`ai-toast${analyzingNoteId ? ' analyzing' : ''}`} role="status">
+      {analyzingNoteId && <span className="ai-spinner" aria-hidden="true" />}
+      {aiNotice}
+    </p>}
 {editor && (
   <EditorDialog
     editor={editor}
     spaces={spaces ?? []}
+    draftDefault={editor.kind === 'edit' ? !!notifications.noteMeta[editor.note.id]?.draft : false}
     close={() => setEditor(null)}
     save={save}
     remove={remove}
     createSpace={() => setEditor({ kind: 'space' })}
   />
 )}
+{reminderDraft && <ReminderDialog
+  draft={reminderDraft}
+  close={() => setReminderDraft(null)}
+  save={saveReminder}
+/>}
 </main>
 }
 
 function EditorDialog({
   editor,
   spaces = [],
+  draftDefault = false,
   close,
   save,
   remove,
@@ -316,6 +588,7 @@ function EditorDialog({
 }: {
   editor: Editor
   spaces?: Space[]
+  draftDefault?: boolean
   close: () => void
   save: (data: FormData) => Promise<void>
   remove: (note: Note) => Promise<void>
@@ -454,6 +727,13 @@ function EditorDialog({
                     required
                     defaultValue={editor.kind === 'edit' ? editor.note.body : ''}
                   />
+                </label>
+              )}
+
+              {(editor.kind === 'note' || editor.kind === 'edit') && (
+                <label className="checkbox-row">
+                  <input name="draft" type="checkbox" defaultChecked={draftDefault} />
+                  <span>Черновик — напомнить, если текст долго не менялся</span>
                 </label>
               )}
 

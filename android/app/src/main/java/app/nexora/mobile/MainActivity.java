@@ -7,6 +7,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(NotesFolderPlugin.class);
+        registerPlugin(OnDeviceAiPlugin.class);
         super.onCreate(savedInstanceState);
     }
 }
