@@ -1,6 +1,14 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { clearAiModel, getAiStatus, pickAiModel } from '../ai'
+import type { AiStatus } from '../ai'
 import { exportNotesZip, importNotesZip, moveNotesFolder, usesNotesFolder } from '../storage'
 import { Title } from './ui'
+
+function formatBytes(bytes?: number): string {
+  if (!bytes) return ''
+  if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(1)} ГБ`
+  return `${Math.round(bytes / 1024 ** 2)} МБ`
+}
 
 export function Profile({ email, showSpaces, onImport }: { email: string; showSpaces: () => void; onImport: () => void }) {
   const [storageOpen, setStorageOpen] = useState(false)
@@ -9,6 +17,37 @@ export function Profile({ email, showSpaces, onImport }: { email: string; showSp
   const importInput = useRef<HTMLInputElement>(null)
   const [archiveStatus, setArchiveStatus] = useState('')
   const [archiveError, setArchiveError] = useState('')
+  const [aiStatus, setAiStatus] = useState<AiStatus>({ available: false, state: 'web' })
+  const [aiBusy, setAiBusy] = useState(false)
+  const [aiError, setAiError] = useState('')
+
+  useEffect(() => {
+    getAiStatus().then(setAiStatus).catch(() => {})
+  }, [])
+
+  const chooseModel = async () => {
+    setAiBusy(true)
+    setAiError('')
+    try {
+      setAiStatus(await pickAiModel())
+    } catch {
+      setAiError('Не удалось выбрать модель. Убедитесь, что файл .litertlm доступен.')
+    } finally {
+      setAiBusy(false)
+    }
+  }
+
+  const removeModel = async () => {
+    setAiBusy(true)
+    setAiError('')
+    try {
+      setAiStatus(await clearAiModel())
+    } catch {
+      setAiError('Не удалось удалить модель.')
+    } finally {
+      setAiBusy(false)
+    }
+  }
 
   const profileName = email ? email.split('@')[0] : 'Профиль Nexora'
   const avatarLetter = (profileName[0] || email[0] || 'N').toUpperCase()
@@ -71,10 +110,35 @@ export function Profile({ email, showSpaces, onImport }: { email: string; showSp
       </button>
       <dl className="profile-details">
         <div className="row"><dt>Поиск</dt><dd>По словам</dd></div>
-        <div className="row"><dt>Модель ИИ</dt><dd>Не подключена</dd></div>
+        <div className="row"><dt>Модель ИИ</dt><dd>{aiStatus.state === 'ready' ? 'LiteRT-LM на устройстве' : 'Встроенный разбор дат'}</dd></div>
         <div className="row"><dt>Оформление</dt><dd>Тёмная тема</dd></div>
       </dl>
     </div>
+
+    <h2 className="profile-heading">Искусственный интеллект</h2>
+    <section className="storage-settings" aria-labelledby="on-device-ai-title">
+      <h2 id="on-device-ai-title">LiteRT-LM на устройстве</h2>
+      <p className="quiet">
+        Модель работает локально и не отправляет заметки в сеть. Скачайте файл <code>.litertlm</code> из
+        сообщества litert-community на Hugging Face и выберите его здесь.
+      </p>
+      <p role="status" className="ai-model-status">
+        {aiStatus.state === 'ready'
+          ? <>Модель: <strong>{aiStatus.modelName ?? 'выбрана'}</strong>{aiStatus.modelSize ? ` · ${formatBytes(aiStatus.modelSize)}` : ''}</>
+          : aiStatus.state === 'web'
+            ? 'Выбор модели доступен в Android-приложении.'
+            : aiStatus.state === 'error'
+              ? aiStatus.message ?? 'Модель недоступна.'
+              : 'Модель не выбрана. Пока работает встроенный разбор дат.'}
+      </p>
+      <div className="ai-actions">
+        <button type="button" className="secondary" onClick={chooseModel} disabled={aiBusy || aiStatus.state === 'web'}>
+          {aiBusy ? 'Выбираем…' : aiStatus.state === 'ready' ? 'Заменить модель' : 'Выбрать модель'}
+        </button>
+        {aiStatus.state === 'ready' && <button type="button" className="text-button" onClick={removeModel} disabled={aiBusy}>Удалить</button>}
+      </div>
+      {aiError && <p className="error" role="alert">{aiError}</p>}
+    </section>
 
     <h2 className="profile-heading">Резервная копия</h2>
     <div className="rows">
